@@ -1,0 +1,17 @@
+[Unit]
+Description=Flight recorder: sends readings and warnings to the receiver (read only)
+After=network-online.target
+Wants=network-online.target
+[Service]
+EnvironmentFile=/etc/flight-recorder.conf
+ExecStart=/usr/local/sbin/flight-recorder-sender
+Restart=always
+RestartSec=5
+MemoryMax=120M
+CPUQuota=20%
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

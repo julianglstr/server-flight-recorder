@@ -1,0 +1,28 @@
+#!/bin/sh
+# Sends kernel messages straight to the receiver (netconsole), even when nothing else runs any more. on|off
+# Needs FR_NIC = physical network card. If it belongs to a bridge (Proxmox: vmbr0), the bridge itself cannot do netconsole,
+# so a small helper interface (VLAN 0 = untagged) is created on the card.
+set -u
+: "${FR_RECEIVER:?is missing in /etc/flight-recorder.conf}" "${FR_NIC:?is missing in /etc/flight-recorder.conf}"
+PORT=$(( ${FR_PORT:-6665} + 1 )); T=/sys/kernel/config/netconsole/flight-recorder; SAVED=/run/flight-recorder.printk
+off(){
+  [ -d $T ] && { echo 0 > $T/enabled 2>/dev/null; rmdir $T; }
+  ip link del frnic 2>/dev/null
+  [ -s $SAVED ] && { sysctl -q kernel.printk="$(cat $SAVED)"; rm -f $SAVED; }
+  return 0
+}
+case "${1:-}" in
+on) off; set -e
+  OWN=$(ip -4 route get "$FR_RECEIVER" | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  ip -4 route get "$FR_RECEIVER" | grep -q ' via ' && { echo "the receiver must be in the same network"; exit 1; }
+  ping -c 1 -W 2 "$FR_RECEIVER" >/dev/null || true
+  MAC=${FR_RECEIVER_MAC:-$(ip neigh show "$FR_RECEIVER" | sed -n 's/.*lladdr \([0-9a-f:]*\).*/\1/p' | head -1)}
+  [ -n "$OWN" ] && [ -n "$MAC" ] || { echo "address or MAC of the receiver not found (set FR_RECEIVER_MAC)"; exit 1; }
+  cat /proc/sys/kernel/printk > $SAVED
+  modprobe 8021q; modprobe netconsole
+  ip link add link "$FR_NIC" name frnic type vlan id 0; ip link set frnic up
+  mkdir $T; echo frnic > $T/dev_name; echo $PORT > $T/remote_port; echo "$OWN" > $T/local_ip; echo "$FR_RECEIVER" > $T/remote_ip; echo "$MAC" > $T/remote_mac; echo 1 > $T/enabled
+  [ "$(cat $T/enabled)" = 1 ]; sysctl -q kernel.printk="5 4 1 7";;
+off) off;;
+*) echo "usage: $0 on|off"; exit 1;;
+esac

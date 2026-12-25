@@ -1,0 +1,12 @@
+[Unit]
+Description=Flight recorder: kernel messages straight to the receiver
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/flight-recorder.conf
+ExecStart=/usr/local/sbin/flight-recorder-kernel on
+ExecStop=/usr/local/sbin/flight-recorder-kernel off
+[Install]
+WantedBy=multi-user.target

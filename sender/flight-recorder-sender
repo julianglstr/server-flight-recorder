@@ -1,0 +1,105 @@
+#!/usr/bin/python3
+"""Flight recorder, sender (runs on the monitored server): sends readings and system warnings to the receiver via UDP. Read only.
+Settings: /etc/flight-recorder.conf (FR_RECEIVER, FR_PORT, FR_NIC, FR_DISK)"""
+import glob,json,os,re,signal,socket,subprocess,sys,threading,time
+TARGET=(os.environ.get("FR_RECEIVER",""),int(os.environ.get("FR_PORT","6665"))); INTERVAL=2.0
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setblocking(False)
+def read(p,d=""):
+    try:
+        with open(p) as f: return f.read().strip()
+    except OSError: return d
+def first(pattern,d=""):
+    r=sorted(glob.glob(pattern)); return r[0] if r else d
+def route():
+    m=re.search(r"\bdev (\S+)",subprocess.run(["ip","-4","route","get",TARGET[0] or "1.1.1.1"],capture_output=True,text=True).stdout); return m.group(1) if m else "eth0"
+NIC=os.environ.get("FR_NIC") or route()
+def main_disk():
+    for p in sorted(glob.glob("/sys/block/*")):
+        n=os.path.basename(p)
+        if re.match(r"(sd|nvme|vd|xvd|mmcblk)",n): return n
+    return ""
+DISK=os.environ.get("FR_DISK") or main_disk()
+RC6=first("/sys/class/drm/card*/gt/gt0/rc6_residency_ms"); RAPL=first("/sys/class/powercap/intel-rapl:0/energy_uj")
+BOOT=read("/proc/sys/kernel/random/boot_id"); KERNEL=os.uname().release
+def send(o):
+    o["boot"]=BOOT
+    try: s.sendto(json.dumps(o,separators=(",",":")).encode()[:8000],TARGET)
+    except OSError: pass
+def names():
+    n={}
+    for p in glob.glob("/etc/pve/lxc/*.conf")+glob.glob("/etc/pve/qemu-server/*.conf"):
+        m=re.search(r"^(?:hostname|name): (\S+)",read(p),re.M); n[os.path.basename(p)[:-5]]=m.group(1) if m else ""
+    return n
+def guests():
+    g={}
+    for p in glob.glob("/sys/fs/cgroup/lxc/[0-9]*/cpu.stat")+glob.glob("/sys/fs/cgroup/qemu.slice/[0-9]*.scope/cpu.stat"):
+        m=re.search(r"usage_usec (\d+)",read(p))
+        if m: g[p.split("/")[-2].split(".")[0]]=int(m.group(1))
+    return g
+def stuck_processes():
+    d=[]
+    for p in glob.glob("/proc/[0-9]*/stat"):
+        t=read(p); i=t.rfind(")")
+        if i>0 and t[i+2:i+3]=="D": d.append(t[t.find("(")+1:i][:16])
+    return d
+def psi(x):
+    m=re.search(r"some avg10=([\d.]+)",read("/proc/pressure/"+x)); return float(m.group(1)) if m else None
+def temps():
+    r={}
+    for h in glob.glob("/sys/class/hwmon/hwmon*"):
+        n=read(h+"/name")
+        if n in("coretemp","k10temp","zenpower","cpu_thermal"): r["temp"]=max([int(read(f,"0") or 0)/1000 for f in glob.glob(h+"/temp*_input")] or [0])
+        if "fan" not in r and os.path.exists(h+"/fan1_input"): r["fan"]=int(read(h+"/fan1_input","0") or 0)
+    return r
+def counters():
+    c=list(map(int,read("/proc/stat").split("\n")[0].split()[1:9]))
+    e=sum(int(read(f"/sys/class/net/{NIC}/statistics/{k}","0") or 0) for k in("rx_errors","tx_errors","rx_dropped","tx_dropped"))
+    return dict(t=time.monotonic(),cpu=sum(c),idle=c[3],io=c[4],rc6=int(read(RC6,"0") or 0) if RC6 else 0,
+        watt=int(read(RAPL,"0") or 0) if RAPL else 0,g=guests(),net=e)
+def journal():
+    while True:
+        try:
+            p=subprocess.Popen(["journalctl","-f","-n","0","-o","json","--output-fields=MESSAGE,PRIORITY,_TRANSPORT,SYSLOG_IDENTIFIER"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            window=0;count=0
+            for z in p.stdout:
+                try: j=json.loads(z)
+                except ValueError: continue
+                m=j.get("MESSAGE"); k=j.get("_TRANSPORT")=="kernel"; prio=int(j.get("PRIORITY",6))
+                if not isinstance(m,str) or not(k or prio<=4) or "apparmor=" in m or k and re.match(r"(vmbr|fwbr|veth|tap|fwpr|fwln)\S*: ",m): continue
+                now=int(time.time())
+                if now!=window: window,count=now,0
+                count+=1
+                if count>40: continue
+                # never send passwords or tokens
+                m=re.sub(r"(?i)(pass(?:word|wort)?|token|secret|api[-_]?key|authorization|bearer)(\W{1,4})\S+",r"\1\2***",m)
+                send(dict(a="log",t=time.time(),k=int(k),p=prio,q=j.get("SYSLOG_IDENTIFIER","")[:24],m=m[:400]))
+        except Exception: pass
+        time.sleep(3)
+def end(*_):
+    r=subprocess.run(["systemctl","is-system-running"],capture_output=True,text=True).stdout.strip()
+    for _ in range(3): send(dict(a="end",t=time.time(),reason="shutdown" if r=="stopping" else "service")); time.sleep(.05)
+    os._exit(0)
+def measure(v,n):
+    z=counters(); dt=max(z["t"]-v["t"],.1); dc=max(z["cpu"]-v["cpu"],1)
+    m={k:int(x) for k,x in re.findall(r"^(\w+):\s+(\d+)",read("/proc/meminfo"),re.M)}
+    g=sorted(((round((u-v["g"][i])/1e4/dt),i) for i,u in z["g"].items() if i in v["g"]),reverse=True)[:5]
+    d=stuck_processes()
+    o=dict(a="sample",t=time.time(),kernel=KERNEL,up=float(read("/proc/uptime","0").split()[0]),cpu=round(100*(1-(z["idle"]-v["idle"]+z["io"]-v["io"])/dc),1),
+        iowait=round(100*(z["io"]-v["io"])/dc,1),load=float(read("/proc/loadavg","0").split()[0]),ram=round(100*(1-m.get("MemAvailable",0)/max(m.get("MemTotal",1),1)),1),
+        **temps(),igpu=round(max(0,min(100,100-(z["rc6"]-v["rc6"])/dt/10)),1) if z["rc6"] else None,
+        watt=round((z["watt"]-v["watt"])/1e6/dt,1) if z["watt"]>v["watt"] else None,pressure=[psi("cpu"),psi("io"),psi("memory")],
+        stuck=d[:8],stuck_count=len(d),disk=read(f"/sys/block/{DISK}/inflight").split(),net_errors=z["net"]-v["net"],top=[[i,n.get(i,""),p] for p,i in g])
+    return z,o
+if __name__=="__main__":
+    if sys.argv[1:]==["probe"]:
+        v=counters(); time.sleep(2); print(json.dumps(measure(v,names())[1],indent=1)); sys.exit()
+    if not TARGET[0]: sys.exit("FR_RECEIVER is missing in /etc/flight-recorder.conf")
+    signal.signal(signal.SIGTERM,end)
+    threading.Thread(target=journal,daemon=True).start()
+    v=counters(); n=names(); i=0
+    while True:
+        time.sleep(INTERVAL); i+=1
+        try:
+            if i%150==0: n=names()
+            v,o=measure(v,n); send(o)
+        except Exception as e: send(dict(a="log",t=time.time(),k=0,p=4,q="flight-recorder",m=repr(e)[:200]))

@@ -1,0 +1,9 @@
+# Settings on the server that is monitored: /etc/flight-recorder.conf
+# IP address of the second device that records
+FR_RECEIVER=192.0.2.20
+# Physical network card (see: ip link), e.g. enp3s0. On Proxmox use the card, not vmbr0.
+FR_NIC=enp3s0
+# Optional
+#FR_PORT=6665
+#FR_DISK=sda
+#FR_RECEIVER_MAC=00:00:00:00:00:00
