@@ -1,0 +1,14 @@
+# Settings on the device that records: /etc/flight-recorder/flight-recorder.conf
+# IP address of the monitored server (data is accepted from this address only)
+FR_SERVER=192.0.2.10
+FR_NAME=My server
+# Router: lets the report tell a server outage from a network outage
+FR_ROUTER=192.0.2.1
+# Who may open the page (your own networks, separated by commas)
+FR_NETWORKS=127.0.0.0/8,192.0.2.0/24
+# Optional
+#FR_WEB_PORT=8090
+#FR_PORT=6665
+#FR_UI_PORT=8006
+#FR_SSH_PORT=22
+#FR_NOTIFY_DELAY=60
