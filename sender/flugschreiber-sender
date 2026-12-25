@@ -1,0 +1,105 @@
+#!/usr/bin/python3
+"""Flugschreiber, Sender (laeuft auf dem ueberwachten Server): schickt Messwerte und Systemwarnungen per UDP an den Empfaenger. Liest nur.
+Einstellungen: /etc/flugschreiber.conf (FS_EMPFAENGER, FS_PORT, FS_NIC, FS_DISK)"""
+import glob,json,os,re,signal,socket,subprocess,sys,threading,time
+ZIEL=(os.environ.get("FS_EMPFAENGER",""),int(os.environ.get("FS_PORT","6665"))); TAKT=2.0
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setblocking(False)
+def lies(p,d=""):
+    try:
+        with open(p) as f: return f.read().strip()
+    except OSError: return d
+def erste(muster,d=""):
+    r=sorted(glob.glob(muster)); return r[0] if r else d
+def route():
+    m=re.search(r"\bdev (\S+)",subprocess.run(["ip","-4","route","get",ZIEL[0] or "1.1.1.1"],capture_output=True,text=True).stdout); return m.group(1) if m else "eth0"
+NIC=os.environ.get("FS_NIC") or route()
+def platte():
+    for p in sorted(glob.glob("/sys/block/*")):
+        n=os.path.basename(p)
+        if re.match(r"(sd|nvme|vd|xvd|mmcblk)",n): return n
+    return ""
+DISK=os.environ.get("FS_DISK") or platte()
+RC6=erste("/sys/class/drm/card*/gt/gt0/rc6_residency_ms"); RAPL=erste("/sys/class/powercap/intel-rapl:0/energy_uj")
+BOOT=lies("/proc/sys/kernel/random/boot_id"); KERNEL=os.uname().release
+def senden(o):
+    o["boot"]=BOOT
+    try: s.sendto(json.dumps(o,separators=(",",":")).encode()[:8000],ZIEL)
+    except OSError: pass
+def namen():
+    n={}
+    for p in glob.glob("/etc/pve/lxc/*.conf")+glob.glob("/etc/pve/qemu-server/*.conf"):
+        m=re.search(r"^(?:hostname|name): (\S+)",lies(p),re.M); n[os.path.basename(p)[:-5]]=m.group(1) if m else ""
+    return n
+def gaeste():
+    g={}
+    for p in glob.glob("/sys/fs/cgroup/lxc/[0-9]*/cpu.stat")+glob.glob("/sys/fs/cgroup/qemu.slice/[0-9]*.scope/cpu.stat"):
+        m=re.search(r"usage_usec (\d+)",lies(p))
+        if m: g[p.split("/")[-2].split(".")[0]]=int(m.group(1))
+    return g
+def prozesse():
+    d=[]
+    for p in glob.glob("/proc/[0-9]*/stat"):
+        t=lies(p); i=t.rfind(")")
+        if i>0 and t[i+2:i+3]=="D": d.append(t[t.find("(")+1:i][:16])
+    return d
+def psi(x):
+    m=re.search(r"some avg10=([\d.]+)",lies("/proc/pressure/"+x)); return float(m.group(1)) if m else None
+def temps():
+    r={}
+    for h in glob.glob("/sys/class/hwmon/hwmon*"):
+        n=lies(h+"/name")
+        if n in("coretemp","k10temp","zenpower","cpu_thermal"): r["temp"]=max([int(lies(f,"0") or 0)/1000 for f in glob.glob(h+"/temp*_input")] or [0])
+        if "luefter" not in r and os.path.exists(h+"/fan1_input"): r["luefter"]=int(lies(h+"/fan1_input","0") or 0)
+    return r
+def zaehler():
+    c=list(map(int,lies("/proc/stat").split("\n")[0].split()[1:9]))
+    e=sum(int(lies(f"/sys/class/net/{NIC}/statistics/{k}","0") or 0) for k in("rx_errors","tx_errors","rx_dropped","tx_dropped"))
+    return dict(t=time.monotonic(),cpu=sum(c),leer=c[3],io=c[4],rc6=int(lies(RC6,"0") or 0) if RC6 else 0,
+        watt=int(lies(RAPL,"0") or 0) if RAPL else 0,g=gaeste(),netz=e)
+def journal():
+    while True:
+        try:
+            p=subprocess.Popen(["journalctl","-f","-n","0","-o","json","--output-fields=MESSAGE,PRIORITY,_TRANSPORT,SYSLOG_IDENTIFIER"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            fenster=0;anz=0
+            for z in p.stdout:
+                try: j=json.loads(z)
+                except ValueError: continue
+                m=j.get("MESSAGE"); k=j.get("_TRANSPORT")=="kernel"; prio=int(j.get("PRIORITY",6))
+                if not isinstance(m,str) or not(k or prio<=4) or "apparmor=" in m or k and re.match(r"(vmbr|fwbr|veth|tap|fwpr|fwln)\S*: ",m): continue
+                jetzt=int(time.time())
+                if jetzt!=fenster: fenster,anz=jetzt,0
+                anz+=1
+                if anz>40: continue
+                # Passwoerter/Token nie mitschicken
+                m=re.sub(r"(?i)(pass(?:word|wort)?|token|secret|api[-_]?key|authorization|bearer)(\W{1,4})\S+",r"\1\2***",m)
+                senden(dict(a="log",t=time.time(),k=int(k),p=prio,q=j.get("SYSLOG_IDENTIFIER","")[:24],m=m[:400]))
+        except Exception: pass
+        time.sleep(3)
+def ende(*_):
+    r=subprocess.run(["systemctl","is-system-running"],capture_output=True,text=True).stdout.strip()
+    for _ in range(3): senden(dict(a="ende",t=time.time(),grund="herunterfahren" if r=="stopping" else "dienst")); time.sleep(.05)
+    os._exit(0)
+def messen(v,n):
+    z=zaehler(); dt=max(z["t"]-v["t"],.1); dc=max(z["cpu"]-v["cpu"],1)
+    m={k:int(x) for k,x in re.findall(r"^(\w+):\s+(\d+)",lies("/proc/meminfo"),re.M)}
+    g=sorted(((round((u-v["g"][i])/1e4/dt),i) for i,u in z["g"].items() if i in v["g"]),reverse=True)[:5]
+    d=prozesse()
+    o=dict(a="wert",t=time.time(),kernel=KERNEL,up=float(lies("/proc/uptime","0").split()[0]),cpu=round(100*(1-(z["leer"]-v["leer"]+z["io"]-v["io"])/dc),1),
+        warten=round(100*(z["io"]-v["io"])/dc,1),last=float(lies("/proc/loadavg","0").split()[0]),ram=round(100*(1-m.get("MemAvailable",0)/max(m.get("MemTotal",1),1)),1),
+        **temps(),igpu=round(max(0,min(100,100-(z["rc6"]-v["rc6"])/dt/10)),1) if z["rc6"] else None,
+        watt=round((z["watt"]-v["watt"])/1e6/dt,1) if z["watt"]>v["watt"] else None,druck=[psi("cpu"),psi("io"),psi("memory")],
+        haengt=d[:8],hz=len(d),disk=lies(f"/sys/block/{DISK}/inflight").split(),netzfehler=z["netz"]-v["netz"],top=[[i,n.get(i,""),p] for p,i in g])
+    return z,o
+if __name__=="__main__":
+    if sys.argv[1:]==["probe"]:
+        v=zaehler(); time.sleep(2); print(json.dumps(messen(v,namen())[1],indent=1)); sys.exit()
+    if not ZIEL[0]: sys.exit("FS_EMPFAENGER fehlt in /etc/flugschreiber.conf")
+    signal.signal(signal.SIGTERM,ende)
+    threading.Thread(target=journal,daemon=True).start()
+    v=zaehler(); n=namen(); i=0
+    while True:
+        time.sleep(TAKT); i+=1
+        try:
+            if i%150==0: n=namen()
+            v,o=messen(v,n); senden(o)
+        except Exception as e: senden(dict(a="log",t=time.time(),k=0,p=4,q="flugschreiber",m=repr(e)[:200]))

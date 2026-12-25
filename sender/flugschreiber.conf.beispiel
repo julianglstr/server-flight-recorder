@@ -1,0 +1,9 @@
+# Einstellungen auf dem Server, der ueberwacht wird: /etc/flugschreiber.conf
+# IP-Adresse des zweiten Geraets, das mitschreibt
+FS_EMPFAENGER=192.0.2.20
+# Echte Netzwerkkarte (ip link), z. B. enp3s0. Bei Proxmox die Karte, nicht vmbr0.
+FS_NIC=enp3s0
+# Optional
+#FS_PORT=6665
+#FS_DISK=sda
+#FS_EMPFAENGER_MAC=00:00:00:00:00:00

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Schickt Kernel-Meldungen direkt (netconsole) an den Empfaenger, auch wenn nichts anderes mehr laeuft. an|aus
+# Braucht FS_NIC = echte Netzwerkkarte. Haengt sie an einer Bruecke (Proxmox: vmbr0), kann die Bruecke selbst kein netconsole;
+# deshalb wird auf der Karte eine kleine Hilfs-Schnittstelle (VLAN 0 = ohne VLAN) angelegt.
+set -u
+: "${FS_EMPFAENGER:?fehlt in /etc/flugschreiber.conf}" "${FS_NIC:?fehlt in /etc/flugschreiber.conf}"
+PORT=$(( ${FS_PORT:-6665} + 1 )); T=/sys/kernel/config/netconsole/flugschreiber; MERK=/run/flugschreiber.printk
+aus(){
+  [ -d $T ] && { echo 0 > $T/enabled 2>/dev/null; rmdir $T; }
+  ip link del fsnic 2>/dev/null
+  [ -s $MERK ] && { sysctl -q kernel.printk="$(cat $MERK)"; rm -f $MERK; }
+  return 0
+}
+case "${1:-}" in
+an) aus; set -e
+  EIGEN=$(ip -4 route get "$FS_EMPFAENGER" | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  ip -4 route get "$FS_EMPFAENGER" | grep -q ' via ' && { echo "Empfaenger muss im selben Netz sein"; exit 1; }
+  ping -c 1 -W 2 "$FS_EMPFAENGER" >/dev/null || true
+  MAC=${FS_EMPFAENGER_MAC:-$(ip neigh show "$FS_EMPFAENGER" | sed -n 's/.*lladdr \([0-9a-f:]*\).*/\1/p' | head -1)}
+  [ -n "$EIGEN" ] && [ -n "$MAC" ] || { echo "Adresse oder MAC des Empfaengers nicht gefunden (FS_EMPFAENGER_MAC setzen)"; exit 1; }
+  cat /proc/sys/kernel/printk > $MERK
+  modprobe 8021q; modprobe netconsole
+  ip link add link "$FS_NIC" name fsnic type vlan id 0; ip link set fsnic up
+  mkdir $T; echo fsnic > $T/dev_name; echo $PORT > $T/remote_port; echo "$EIGEN" > $T/local_ip; echo "$FS_EMPFAENGER" > $T/remote_ip; echo "$MAC" > $T/remote_mac; echo 1 > $T/enabled
+  [ "$(cat $T/enabled)" = 1 ]; sysctl -q kernel.printk="5 4 1 7";;
+aus) aus;;
+*) echo "Aufruf: $0 an|aus"; exit 1;;
+esac
