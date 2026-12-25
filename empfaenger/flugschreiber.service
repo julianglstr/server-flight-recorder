@@ -1,0 +1,21 @@
+[Unit]
+Description=Flugschreiber: Empfaenger und Seite
+After=network-online.target
+Wants=network-online.target
+[Service]
+EnvironmentFile=/etc/flugschreiber/flugschreiber.conf
+ExecStart=/usr/bin/python3 /opt/flugschreiber/flugschreiber.py
+User=flugschreiber
+StateDirectory=flugschreiber
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+MemoryMax=300M
+Nice=5
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

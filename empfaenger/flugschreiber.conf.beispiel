@@ -1,0 +1,16 @@
+# Einstellungen auf dem Geraet, das mitschreibt: /etc/flugschreiber/flugschreiber.conf
+# IP-Adresse des Servers, der ueberwacht wird (nur von dort werden Daten angenommen)
+FS_SERVER=192.0.2.10
+FS_NAME=Mein Server
+# Router: damit der Bericht zwischen Server- und Netzwerkausfall unterscheiden kann
+FS_ROUTER=192.0.2.1
+# Wer die Seite sehen darf (eigene Netze, mit Komma getrennt)
+FS_NETZE=127.0.0.0/8,192.0.2.0/24
+# de oder en
+FS_SPRACHE=de
+# Optional
+#FS_WEB=8090
+#FS_PORT=6665
+#FS_OBERFLAECHE=8006
+#FS_SSH=22
+#FS_WARTE=60
