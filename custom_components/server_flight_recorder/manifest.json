@@ -1,0 +1,20 @@
+{
+  "domain": "server_flight_recorder",
+  "name": "Server Flight Recorder",
+  "categories": [
+    "computers_network.monitoring"
+  ],
+  "codeowners": [
+    "@julianglstr"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
+  "documentation": "https://github.com/julianglstr/server-flight-recorder",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/julianglstr/server-flight-recorder/issues",
+  "requirements": [],
+  "version": "0.2.0"
+}

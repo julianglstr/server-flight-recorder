@@ -1,0 +1,81 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Server Flight Recorder",
+        "description": "Receiver address, e.g. 192.168.1.50:8090. Use only on a trusted local network.",
+        "data": {
+          "url": "Receiver address"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Invalid address.",
+      "cannot_connect": "Receiver unavailable or invalid response."
+    },
+    "abort": {
+      "already_configured": "Receiver is already configured."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "waiting": "Waiting",
+          "ok": "Reporting",
+          "silent": "No telemetry",
+          "outage": "Outage",
+          "off": "Shut down"
+        }
+      },
+      "cpu": {
+        "name": "CPU usage"
+      },
+      "ram": {
+        "name": "Memory usage"
+      },
+      "temp": {
+        "name": "CPU temperature"
+      },
+      "iowait": {
+        "name": "Disk I/O wait"
+      },
+      "load": {
+        "name": "Load average (1 min)"
+      },
+      "igpu": {
+        "name": "Integrated GPU usage"
+      },
+      "watt": {
+        "name": "CPU package power"
+      },
+      "fan": {
+        "name": "Fan speed"
+      },
+      "up": {
+        "name": "Uptime"
+      },
+      "stuck_count": {
+        "name": "Stuck processes"
+      },
+      "last_seen": {
+        "name": "Last telemetry"
+      },
+      "last_outage": {
+        "name": "Last outage"
+      },
+      "last_outage_end": {
+        "name": "Last outage ended"
+      }
+    },
+    "binary_sensor": {
+      "reporting": {
+        "name": "Receiving telemetry"
+      },
+      "outage": {
+        "name": "Outage detected"
+      }
+    }
+  }
+}

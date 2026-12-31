@@ -1,0 +1,81 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Server Flight Recorder",
+        "description": "Adresse des Receivers, z. B. 192.168.1.50:8090. Nur im vertrauenswürdigen lokalen Netz verwenden.",
+        "data": {
+          "url": "Receiver-Adresse"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Ungültige Adresse.",
+      "cannot_connect": "Receiver nicht erreichbar oder ungültige Antwort."
+    },
+    "abort": {
+      "already_configured": "Receiver bereits eingerichtet."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "waiting": "Warten",
+          "ok": "Empfängt Daten",
+          "silent": "Keine Telemetrie",
+          "outage": "Ausfall",
+          "off": "Heruntergefahren"
+        }
+      },
+      "cpu": {
+        "name": "CPU-Auslastung"
+      },
+      "ram": {
+        "name": "RAM-Auslastung"
+      },
+      "temp": {
+        "name": "CPU-Temperatur"
+      },
+      "iowait": {
+        "name": "Datenträger-I/O-Wartezeit"
+      },
+      "load": {
+        "name": "Systemlast (1 Min.)"
+      },
+      "igpu": {
+        "name": "Integrierte GPU-Auslastung"
+      },
+      "watt": {
+        "name": "CPU-Package-Leistung"
+      },
+      "fan": {
+        "name": "Lüfterdrehzahl"
+      },
+      "up": {
+        "name": "Laufzeit"
+      },
+      "stuck_count": {
+        "name": "Blockierte Prozesse"
+      },
+      "last_seen": {
+        "name": "Letzte Telemetrie"
+      },
+      "last_outage": {
+        "name": "Letzter Ausfall"
+      },
+      "last_outage_end": {
+        "name": "Letzter Ausfall beendet"
+      }
+    },
+    "binary_sensor": {
+      "reporting": {
+        "name": "Telemetrieempfang"
+      },
+      "outage": {
+        "name": "Ausfall erkannt"
+      }
+    }
+  }
+}
